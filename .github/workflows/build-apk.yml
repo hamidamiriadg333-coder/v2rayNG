@@ -20,15 +20,16 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          chmod +x gradlew || chmod +x */gradlew
-          if [ -f ./gradlew ]; then
-            ./gradlew assembleDebug
-          elif [ -f ./android/gradlew ]; then
-            cd android && ./gradlew assembleDebug
-          else
-            ls -la
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -type f | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "gradlew not found anywhere!"
+            find . -maxdepth 3
             exit 1
           fi
+          echo "Found gradlew at: $GRADLEW_PATH"
+          chmod +x "$GRADLEW_PATH"
+          GRADLE_DIR=$(dirname "$GRADLEW_PATH")
+          cd "$GRADLE_DIR" && ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
