@@ -18,15 +18,41 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Go & NDK
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Prepare Libv2ray AAR
+        run: |
+          APP_LIBS="V2rayNG/app/libs"
+          mkdir -p "$APP_LIBS"
+          find . -name "*.aar" -exec cp -f {} "$APP_LIBS/" \; || true
+
+          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "AndroidLibXrayLite" ]; then
+            go install golang.org/x/mobile/cmd/gomobile@latest || true
+            export PATH="$PATH:$(go env GOPATH)/bin"
+            gomobile init || true
+            cd AndroidLibXrayLite
+            if [ -f "build.sh" ]; then
+              chmod +x build.sh && ./build.sh || true
+            elif [ -f "Makefile" ]; then
+              make || true
+            fi
+            cd ..
+            find AndroidLibXrayLite -name "*.aar" -exec cp -f {} "$APP_LIBS/" \; || true
+          fi
+
+          echo "Files in $APP_LIBS:"
+          ls -la "$APP_LIBS" || true
+
       - name: Build Debug APK
         run: |
           GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -type f | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
             echo "gradlew not found anywhere!"
-            find . -maxdepth 3
             exit 1
           fi
-          echo "Found gradlew at: $GRADLEW_PATH"
           chmod +x "$GRADLEW_PATH"
           GRADLE_DIR=$(dirname "$GRADLEW_PATH")
           cd "$GRADLE_DIR" && ./gradlew assembleDebug
