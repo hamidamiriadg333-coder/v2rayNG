@@ -17,48 +17,68 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          cache: 'gradle'
 
-      - name: Set up Go & NDK
+      - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.23'
 
-      - name: Prepare Libv2ray AAR
+      - name: Build Libv2ray AAR
         run: |
-          APP_LIBS="V2rayNG/app/libs"
+          set -e
+          ROOT_DIR=$(pwd)
+          APP_LIBS="$ROOT_DIR/V2rayNG/app/libs"
           mkdir -p "$APP_LIBS"
-          find . -name "*.aar" -exec cp -f {} "$APP_LIBS/" \; || true
 
-          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "AndroidLibXrayLite" ]; then
-            go install golang.org/x/mobile/cmd/gomobile@latest || true
-            export PATH="$PATH:$(go env GOPATH)/bin"
+          # 1) اگر از قبل فایل .aar در مخزن هست، کپی کن
+          find "$ROOT_DIR" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
+
+          # 2) اگر هنوز .aar نداریم، AndroidLibXrayLite را بساز
+          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "$ROOT_DIR/AndroidLibXrayLite" ]; then
+            go install golang.org/x/mobile/cmd/gomobile@latest
+            export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
+            export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 2>/dev/null | head -n 1)}"
             gomobile init || true
-            cd AndroidLibXrayLite
+
+            cd "$ROOT_DIR/AndroidLibXrayLite"
+            ls -la
             if [ -f "build.sh" ]; then
-              chmod +x build.sh && ./build.sh || true
+              chmod +x build.sh && ./build.sh
             elif [ -f "Makefile" ]; then
-              make || true
+              make
+            else
+              gomobile bind -target=android -androidapi=21 .
             fi
-            cd ..
-            find AndroidLibXrayLite -name "*.aar" -exec cp -f {} "$APP_LIBS/" \; || true
+            cd "$ROOT_DIR"
+
+            find "$ROOT_DIR/AndroidLibXrayLite" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
           fi
 
-          echo "Files in $APP_LIBS:"
-          ls -la "$APP_LIBS" || true
+          echo "=== Contents of $APP_LIBS ==="
+          ls -la "$APP_LIBS"
+          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ]; then
+            echo "ERROR: No .aar file produced in $APP_LIBS!"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: |
+          set -e
           GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -type f | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
-            echo "gradlew not found anywhere!"
+            echo "gradlew not found!"
             exit 1
           fi
           chmod +x "$GRADLEW_PATH"
           GRADLE_DIR=$(dirname "$GRADLEW_PATH")
-          cd "$GRADLE_DIR" && ./gradlew assembleDebug
+          cd "$GRADLE_DIR" && ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: v2rayNG-universal-apk
           path: "**/outputs/apk/debug/*.apk"
+          if-no-files-found: ignore
