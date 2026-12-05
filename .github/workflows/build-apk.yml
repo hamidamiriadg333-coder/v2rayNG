@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -22,10 +24,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.24'
+          cache: false
 
       - name: Build Libv2ray AAR
         run: |
           set -e
+          export GOTOOLCHAIN=local
           ROOT_DIR=$(pwd)
           APP_LIBS="$ROOT_DIR/V2rayNG/app/libs"
           mkdir -p "$APP_LIBS"
@@ -33,7 +37,8 @@ jobs:
           find "$ROOT_DIR" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
 
           if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "$ROOT_DIR/AndroidLibXrayLite" ]; then
-            go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20241206190931-67f00c888c4b || go install golang.org/x/mobile/cmd/gomobile@latest
+            go version
+            go install golang.org/x/mobile/cmd/gomobile@latest
             export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
             export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
             export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 2>/dev/null | head -n 1)}"
@@ -41,8 +46,19 @@ jobs:
 
             cd "$ROOT_DIR/AndroidLibXrayLite"
 
+            # جلوگیری از سوییچ خودکار به Go 1.26 در go.mod
+            if [ -f "go.mod" ]; then
+              sed -i '/^toolchain /d' go.mod
+              sed -i 's/^go 1\.2[56789].*/go 1.24/' go.mod
+            fi
+
             go get github.com/wlynxg/anet@v0.0.4 || true
             go mod tidy || true
+
+            if [ -f "go.mod" ]; then
+              sed -i '/^toolchain /d' go.mod
+              sed -i 's/^go 1\.2[56789].*/go 1.24/' go.mod
+            fi
 
             MOD_CACHE=$(go env GOMODCACHE)
             if [ -d "$MOD_CACHE" ]; then
