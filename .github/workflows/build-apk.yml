@@ -17,12 +17,11 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: 'gradle'
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.26'
 
       - name: Build Libv2ray AAR
         run: |
@@ -31,35 +30,47 @@ jobs:
           APP_LIBS="$ROOT_DIR/V2rayNG/app/libs"
           mkdir -p "$APP_LIBS"
 
-          # 1) اگر از قبل فایل .aar در مخزن هست، کپی کن
+          # اگر از قبل فایل .aar در مخزن هست، کپی کن
           find "$ROOT_DIR" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
 
-          # 2) اگر هنوز .aar نداریم، AndroidLibXrayLite را بساز
           if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "$ROOT_DIR/AndroidLibXrayLite" ]; then
             go install golang.org/x/mobile/cmd/gomobile@latest
             export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
             export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
             export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 2>/dev/null | head -n 1)}"
-            gomobile init || true
+            gomobile init
 
             cd "$ROOT_DIR/AndroidLibXrayLite"
-            ls -la
+
+            # رفع ناسازگاری wlynxg/anet با net.zoneCache
+            go get github.com/wlynxg/anet@v0.0.4 || true
+            go mod tidy || true
+
+            # اگر همچنان در ماژول‌های کش‌شده رفرنس zoneCache وجود داشت، اصلاح کن
+            MOD_CACHE=$(go env GOMODCACHE)
+            if [ -d "$MOD_CACHE" ]; then
+              grep -rl "zoneCache" "$MOD_CACHE/github.com/wlynxg/anet@"* 2>/dev/null | while read -r f; do
+                chmod u+w "$f"
+                sed -i 's/zoneCache/ZoneCache/g' "$f" || true
+              done
+            fi
+
             if [ -f "build.sh" ]; then
               chmod +x build.sh && ./build.sh
             elif [ -f "Makefile" ]; then
               make
             else
-              gomobile bind -target=android -androidapi=21 .
+              gomobile bind -v -target=android -androidapi=21 .
             fi
-            cd "$ROOT_DIR"
 
+            cd "$ROOT_DIR"
             find "$ROOT_DIR/AndroidLibXrayLite" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
           fi
 
-          echo "=== Contents of $APP_LIBS ==="
+          echo "=== Files in $APP_LIBS ==="
           ls -la "$APP_LIBS"
           if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ]; then
-            echo "ERROR: No .aar file produced in $APP_LIBS!"
+            echo "ERROR: No .aar generated!"
             exit 1
           fi
 
