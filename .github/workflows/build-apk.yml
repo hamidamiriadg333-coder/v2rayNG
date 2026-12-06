@@ -6,8 +6,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -23,17 +21,17 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.26'
           cache: false
 
       - name: Build Libv2ray AAR
         run: |
           set -e
-          export GOTOOLCHAIN=local
           ROOT_DIR=$(pwd)
           APP_LIBS="$ROOT_DIR/V2rayNG/app/libs"
           mkdir -p "$APP_LIBS"
 
+          # اگر از قبل فایل .aar در مخزن هست، کپی کن
           find "$ROOT_DIR" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
 
           if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "$ROOT_DIR/AndroidLibXrayLite" ]; then
@@ -46,19 +44,15 @@ jobs:
 
             cd "$ROOT_DIR/AndroidLibXrayLite"
 
-            # جلوگیری از سوییچ خودکار به Go 1.26 در go.mod
+            # سازگار کردن xray-core با Go 1.26 و رفع تداخل wlynxg/anet
             if [ -f "go.mod" ]; then
               sed -i '/^toolchain /d' go.mod
-              sed -i 's/^go 1\.2[56789].*/go 1.24/' go.mod
+              sed -i 's/^go 1\.2[0-5].*/go 1.26/' go.mod
             fi
 
+            go get github.com/xtls/xray-core@latest || true
             go get github.com/wlynxg/anet@v0.0.4 || true
             go mod tidy || true
-
-            if [ -f "go.mod" ]; then
-              sed -i '/^toolchain /d' go.mod
-              sed -i 's/^go 1\.2[56789].*/go 1.24/' go.mod
-            fi
 
             MOD_CACHE=$(go env GOMODCACHE)
             if [ -d "$MOD_CACHE" ]; then
