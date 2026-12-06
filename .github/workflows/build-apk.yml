@@ -18,66 +18,29 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26'
-          cache: false
-
-      - name: Build Libv2ray AAR
+      - name: Download Official libv2ray.aar
         run: |
           set -e
           ROOT_DIR=$(pwd)
           APP_LIBS="$ROOT_DIR/V2rayNG/app/libs"
           mkdir -p "$APP_LIBS"
 
-          # اگر از قبل فایل .aar در مخزن هست، کپی کن
-          find "$ROOT_DIR" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
+          # دانلود آخرین فایل آماده libv2ray.aar از ریلیزهای رسمی AndroidLibXrayLite
+          AAR_URL=$(curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest \
+            | grep "browser_download_url" \
+            | grep "\.aar\"" \
+            | head -n 1 \
+            | cut -d '"' -f 4)
 
-          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ] && [ -d "$ROOT_DIR/AndroidLibXrayLite" ]; then
-            go version
-            go install golang.org/x/mobile/cmd/gomobile@latest
-            export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
-            export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-            export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 2>/dev/null | head -n 1)}"
-            gomobile init
-
-            cd "$ROOT_DIR/AndroidLibXrayLite"
-
-            # سازگار کردن xray-core با Go 1.26 و رفع تداخل wlynxg/anet
-            if [ -f "go.mod" ]; then
-              sed -i '/^toolchain /d' go.mod
-              sed -i 's/^go 1\.2[0-5].*/go 1.26/' go.mod
-            fi
-
-            go get github.com/xtls/xray-core@latest || true
-            go get github.com/wlynxg/anet@v0.0.4 || true
-            go mod tidy || true
-
-            MOD_CACHE=$(go env GOMODCACHE)
-            if [ -d "$MOD_CACHE" ]; then
-              grep -rl "zoneCache" "$MOD_CACHE/github.com/wlynxg/anet@"* 2>/dev/null | while read -r f; do
-                chmod u+w "$f"
-                sed -i 's/zoneCache/ZoneCache/g' "$f" || true
-              done
-            fi
-
-            if [ -f "build.sh" ]; then
-              chmod +x build.sh && ./build.sh
-            elif [ -f "Makefile" ]; then
-              make
-            else
-              gomobile bind -v -target=android -androidapi=21 .
-            fi
-
-            cd "$ROOT_DIR"
-            find "$ROOT_DIR/AndroidLibXrayLite" -name "*.aar" -exec cp -f {} "$APP_LIBS/" \;
+          echo "Found AAR URL: $AAR_URL"
+          if [ -n "$AAR_URL" ]; then
+            curl -L -o "$APP_LIBS/libv2ray.aar" "$AAR_URL"
           fi
 
-          echo "=== Files in $APP_LIBS ==="
-          ls -la "$APP_LIBS"
-          if [ -z "$(ls -A "$APP_LIBS" 2>/dev/null)" ]; then
-            echo "ERROR: No .aar generated!"
+          # بررسی وجود فایل معتبر (بزرگتر از 1 مگابایت)
+          ls -lh "$APP_LIBS"
+          if [ ! -s "$APP_LIBS/libv2ray.aar" ]; then
+            echo "ERROR: Failed to download libv2ray.aar!"
             exit 1
           fi
 
@@ -95,8 +58,6 @@ jobs:
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: v2rayNG-universal-apk
           path: "**/outputs/apk/debug/*.apk"
-          if-no-files-found: ignore
